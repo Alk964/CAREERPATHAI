@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UnsaidTalks — Career & Roadmap Onboarding</title>
+  <link rel="stylesheet" href="assets/css/style.css" />
+</head>
+<body>
+  <div id="navbarMount"></div>
+
+  <main class="container">
+    <section class="hero">
+      <span class="pill">Step 1 • Student Onboarding</span>
+      <h1>Build Your Personalized Career &amp; Skill Roadmap</h1>
+      <p class="subtitle">
+        Enter your background, interests, current skills, and weekly study bandwidth to generate career matches, a diagnostic skill check, and a structured weekly roadmap.
+      </p>
+    </section>
+
+    <div id="statusBanner" class="banner" style="display: none;"></div>
+
+    <section class="card">
+      <form id="onboardingForm" class="form-grid" novalidate>
+        <div class="field">
+          <label for="studentName">Full Name *</label>
+          <input
+            id="studentName"
+            name="student_name"
+            type="text"
+            placeholder="e.g., Ayansh Sharma"
+            required
+          />
+        </div>
+
+        <div class="field">
+          <label for="education">Current Education / Degree *</label>
+          <input
+            id="education"
+            name="education"
+            type="text"
+            placeholder="e.g., B.Tech 2nd Year / Class 12 / B.Sc"
+            required
+          />
+        </div>
+
+        <div class="field full-width">
+          <label for="interests">Interests &amp; Domains You Enjoy *</label>
+          <textarea
+            id="interests"
+            name="interests"
+            rows="2"
+            placeholder="e.g., Web development, AI tools, problem solving, data analysis"
+            required
+          ></textarea>
+        </div>
+
+        <div class="field full-width">
+          <label for="currentSkills">Current Skills (comma-separated) *</label>
+          <input
+            id="currentSkills"
+            name="current_skills"
+            type="text"
+            placeholder="e.g., HTML, CSS, JavaScript, Python basics"
+            required
+          />
+        </div>
+
+        <div class="field">
+          <label for="targetRole">Target Role (Optional)</label>
+          <input
+            id="targetRole"
+            name="target_role"
+            type="text"
+            placeholder="e.g., Frontend Developer or Not sure"
+          />
+        </div>
+
+        <div class="field">
+          <label for="weeklyHours">Weekly Study Hours *</label>
+          <input
+            id="weeklyHours"
+            name="weekly_hours"
+            type="number"
+            min="1"
+            max="80"
+            value="10"
+            required
+          />
+        </div>
+
+        <div class="field">
+          <label for="targetWeeks">Target Duration (Weeks) *</label>
+          <input
+            id="targetWeeks"
+            name="target_weeks"
+            type="number"
+            min="1"
+            max="104"
+            value="12"
+            required
+          />
+        </div>
+
+        <div class="actions full-width">
+          <button type="submit" id="saveContinueBtn" class="btn btn-primary">
+            Save Profile &amp; Continue to Discovery
+          </button>
+          <a href="discover.html" class="btn btn-secondary">Go to Career Discovery</a>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <script src="assets/js/config.js"></script>
+  <script>
+    (async function initOnboarding() {
+      const navMount = document.getElementById("navbarMount");
+      if (navMount && typeof renderNavbar === "function") {
+        navMount.innerHTML = renderNavbar("onboarding");
+      }
+
+      const banner = document.getElementById("statusBanner");
+      const form = document.getElementById("onboardingForm");
+      const submitBtn = document.getElementById("saveContinueBtn");
+
+      function showBanner(type, message) {
+        if (!banner) return;
+        banner.className = `banner banner-${type}`;
+        banner.textContent = message;
+        banner.style.display = "block";
+      }
+
+      const existing = typeof loadState === "function" ? await loadState() : getEmptyState();
+
+      document.getElementById("studentName").value = existing.student_name || "";
+      document.getElementById("education").value = existing.education || "";
+      document.getElementById("interests").value = existing.interests || "";
+      document.getElementById("currentSkills").value = existing.current_skills || "";
+      document.getElementById("targetRole").value =
+        existing.target_role && existing.target_role !== "Not sure" ? existing.target_role : "";
+      document.getElementById("weeklyHours").value = existing.weekly_hours || 10;
+      document.getElementById("targetWeeks").value = existing.target_weeks || 12;
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+
+        const student_name = document.getElementById("studentName").value.trim();
+        const education = document.getElementById("education").value.trim();
+        const interests = document.getElementById("interests").value.trim();
+        const current_skills = document.getElementById("currentSkills").value.trim();
+        const rawRole = document.getElementById("targetRole").value.trim();
+        const target_role = rawRole || "Not sure";
+        const weekly_hours = Math.max(1, Math.min(80, Number(document.getElementById("weeklyHours").value) || 10));
+        const target_weeks = Math.max(1, Math.min(104, Number(document.getElementById("targetWeeks").value) || 12));
+
+        if (!student_name || !education || !interests || !current_skills) {
+          showBanner("error", "Please fill in Name, Education, Interests, and Current Skills before continuing.");
+          return;
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Saving Profile...";
+
+        try {
+          const freshState = await loadState();
+          const roleChanged = (freshState.target_role || "Not sure") !== target_role;
+
+          const updatedState = {
+            ...freshState,
+            student_name,
+            education,
+            interests,
+            current_skills,
+            target_role,
+            weekly_hours,
+            target_weeks,
+            ...(roleChanged
+              ? {
+                  career_matches: [],
+                  quiz_questions: [],
+                  quiz_score: null,
+                  skill_level: "Unassessed",
+                  skill_gaps: {
+                    strong_skills: [],
+                    weak_skills: [],
+                    missing_skills: [],
+                    summary: ""
+                  },
+                  roadmap_phases: [],
+                  completed_tasks: []
+                }
+              : {})
+          };
+
+          await saveState(updatedState);
+          showBanner("success", "Profile saved successfully. Redirecting to Career Discovery...");
+          window.location.href = "discover.html";
+        } catch (err) {
+          showBanner("error", `Failed to save profile: ${err.message}`);
+          submitBtn.disabled = false;
+          submitBtn.textContent = "Save Profile & Continue to Discovery";
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

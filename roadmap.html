@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CareerForge AI — Learning Roadmap &amp; Progress</title>
+  <link rel="stylesheet" href="assets/css/style.css" />
+</head>
+<body>
+  <div id="navbarMount"></div>
+
+  <main class="container">
+    <div id="statusBanner" class="status-banner" style="display: none;"></div>
+
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h1 class="card-title">4 &amp; 5. AI Learning Roadmap &amp; Progress Tracker</h1>
+          <p class="card-subtitle" id="roadmapHeader">Loading roadmap and progress...</p>
+        </div>
+        <button type="button" class="btn btn-secondary" id="regenerateRoadmapBtn">Regenerate Roadmap</button>
+      </div>
+
+      <div style="margin-top: 8px;">
+        <div style="display: flex; justify-content: space-between; font-size: 0.9rem; margin-bottom: 8px;">
+          <strong id="progressLabel">Overall Progress: 0%</strong>
+          <span id="taskCounter" style="color: var(--text-muted);">0 / 0 tasks completed</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="progressBar"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="phasesContainer"></section>
+  </main>
+
+  <script src="assets/js/config.js"></script>
+  <script>
+    document.getElementById("navbarMount").innerHTML = renderNavbar("roadmap");
+
+    const banner = document.getElementById("statusBanner");
+    const phasesContainer = document.getElementById("phasesContainer");
+    let state = null;
+
+    function showBanner(msg, type = "success") {
+      banner.textContent = msg;
+      banner.className = `status-banner ${type}`;
+      banner.style.display = "block";
+    }
+
+    function getAllTasks(phases) {
+      const list = [];
+      (phases || []).forEach((ph) => {
+        (ph.tasks || []).forEach((tk, idx) => {
+          list.push({
+            id: tk.id || `${ph.phase_id || "p"}_t${idx}`,
+            text: tk.text || String(tk)
+          });
+        });
+      });
+      return list;
+    }
+
+    function updateProgressUI() {
+      const allTasks = getAllTasks(state.roadmap_phases);
+      const completedSet = new Set(state.completed_tasks || []);
+      const validCompleted = allTasks.filter((t) => completedSet.has(t.id)).length;
+      const total = allTasks.length;
+      const pct = total > 0 ? Math.round((validCompleted / total) * 100) : 0;
+
+      document.getElementById("progressLabel").textContent = `Overall Progress: ${pct}%`;
+      document.getElementById("taskCounter").textContent = `${validCompleted} / ${total} tasks completed`;
+      document.getElementById("progressBar").style.width = `${pct}%`;
+    }
+
+    function renderPhases(phases) {
+      if (!Array.isArray(phases) || phases.length === 0) {
+        phasesContainer.innerHTML = `<div class="card"><p class="card-subtitle">No roadmap generated yet. Click "Regenerate Roadmap".</p></div>`;
+        updateProgressUI();
+        return;
+      }
+
+      const completedSet = new Set(state.completed_tasks || []);
+
+      phasesContainer.innerHTML = phases
+        .map((ph, pIdx) => {
+          const phaseId = ph.phase_id || `phase_${pIdx}`;
+          const tasksHtml = (ph.tasks || [])
+            .map((tk, tIdx) => {
+              const taskId = tk.id || `${phaseId}_task_${tIdx}`;
+              const taskText = tk.text || String(tk);
+              const checked = completedSet.has(taskId);
+
+              return `
+                <label class="task-row">
+                  <input
+                    type="checkbox"
+                    data-task-id="${taskId}"
+                    ${checked ? "checked" : ""}
+                    onchange="toggleTask('${taskId.replace(/'/g, "\\'")}', this.checked)"
+                  />
+                  <span class="${checked ? "task-done" : ""}">${taskText}</span>
+                </label>
+              `;
+            })
+            .join("");
+
+          return `
+            <article class="phase-card">
+              <h2 style="font-size: 1.12rem; margin-bottom: 6px;">${ph.title || `Phase ${pIdx + 1}`}</h2>
+              <p style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 10px;">${ph.goal || ""}</p>
+              ${tasksHtml}
+            </article>
+          `;
+        })
+        .join("");
+
+      updateProgressUI();
+    }
+
+    window.toggleTask = async function (taskId, isChecked) {
+      const currentSet = new Set(state.completed_tasks || []);
+      if (isChecked) {
+        currentSet.add(taskId);
+      } else {
+        currentSet.delete(taskId);
+      }
+      state.completed_tasks = Array.from(currentSet);
+      updateProgressUI();
+
+      const checkbox = document.querySelector(`input[data-task-id="${CSS.escape(taskId)}"]`);
+      if (checkbox && checkbox.nextElementSibling) {
+        checkbox.nextElementSibling.className = isChecked ? "task-done" : "";
+      }
+
+      const res = await saveState(state);
+      if (res.syncedNeon) {
+        showBanner("Progress saved to Neon PostgreSQL.", "success");
+      } else {
+        showBanner(`Progress saved locally (${res.error || "Neon not configured"}).`, "warn");
+      }
+    };
+
+    async function generateRoadmap() {
+      const btn = document.getElementById("regenerateRoadmapBtn");
+      btn.disabled = true;
+      btn.textContent = "Generating...";
+      phasesContainer.innerHTML = `<div class="card"><p class="card-subtitle">Generating personalized learning roadmap via Gemini AI...</p></div>`;
+
+      const gaps = state.skill_gaps || {};
+      const prompt = `
+        Create a structured, actionable learning roadmap for a student:
+        - Student Name: ${state.student_name}
+        - Education: ${state.education}
+        - Target Career Role: ${state.target_role}
+        - Assessed Skill Level: ${state.skill_level} (Score: ${state.quiz_score ?? "N/A"}%)
+        - Current Skills: ${state.current_skills}
+        - Missing Skills: ${(gaps.missing_skills || []).join(", ") || "None specified"}
+        - Weak Skills: ${(gaps.weak_skills || []).join(", ") || "None specified"}
+        - Available Time: ${state.weekly_hours} hours/week
+        - Total Timeline: ${state.target_weeks} weeks
+
+        Divide the ${state.target_weeks}-week timeline into 4 sequential phases covering the full duration.
+        Return strictly a JSON array of 4 phase objects:
+        [
+          {
+            "phase_id": "p1",
+            "title": "Phase title with exact week range",
+            "goal": "Clear objective for this phase",
+            "tasks": [
+              { "id": "p1_t1", "text": "Specific actionable learning or practice task" },
+              { "id": "p1_t2", "text": "Specific actionable learning or practice task" }
+            ]
+          }
+        ]
+      `;
+
+      const ai = await generateWithGemini(prompt);
+      btn.disabled = false;
+      btn.textContent = "Regenerate Roadmap";
+
+      if (!ai.ok) {
+        phasesContainer.innerHTML = "";
+        showBanner(ai.error, "error");
+        return;
+      }
+
+      state.roadmap_phases = Array.isArray(ai.data) ? ai.data : [];
+      state.completed_tasks = [];
+      await saveState(state);
+      renderPhases(state.roadmap_phases);
+      showBanner("Personalized roadmap generated and saved.", "success");
+    }
+
+    document.getElementById("regenerateRoadmapBtn").addEventListener("click", generateRoadmap);
+
+    (async function init() {
+      state = await loadState();
+      if (!state || !state.student_name) {
+        window.location.href = "index.html";
+        return;
+      }
+
+      if (!state.target_role || state.target_role.toLowerCase() === "not sure") {
+        window.location.href = "discover.html";
+        return;
+      }
+
+      document.getElementById("roadmapHeader").textContent =
+        `${state.student_name} | Target: ${state.target_role} | ${state.weekly_hours} hrs/week | ${state.target_weeks} weeks | Level: ${state.skill_level}`;
+
+      if (Array.isArray(state.roadmap_phases) && state.roadmap_phases.length > 0) {
+        renderPhases(state.roadmap_phases);
+      } else {
+        await generateRoadmap();
+      }
+    })();
+  </script>
+</body>
+</html>

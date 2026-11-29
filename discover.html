@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CareerForge AI — Career Discovery</title>
+  <link rel="stylesheet" href="assets/css/style.css" />
+</head>
+<body>
+  <div id="navbarMount"></div>
+
+  <main class="container">
+    <div id="statusBanner" class="status-banner" style="display: none;"></div>
+
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h1 class="card-title">1. Career Discovery</h1>
+          <p class="card-subtitle" id="studentHeader">Loading profile...</p>
+        </div>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+          <button type="button" class="btn btn-secondary" id="refreshBtn">Generate / Refresh Paths</button>
+          <a href="assessment.html" class="btn btn-primary">Go to Skill Assessment &rarr;</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="careersContainer" class="grid-3"></section>
+  </main>
+
+  <script src="assets/js/config.js"></script>
+  <script>
+    document.getElementById("navbarMount").innerHTML = renderNavbar("discover");
+
+    const banner = document.getElementById("statusBanner");
+    const grid = document.getElementById("careersContainer");
+    let state = null;
+
+    function showBanner(msg, type = "success") {
+      banner.textContent = msg;
+      banner.className = `status-banner ${type}`;
+      banner.style.display = "block";
+    }
+
+    function renderMatches(list) {
+      if (!Array.isArray(list) || list.length === 0) {
+        grid.innerHTML = `<div class="card"><p class="card-subtitle">No career paths generated yet. Click "Generate / Refresh Paths".</p></div>`;
+        return;
+      }
+
+      grid.innerHTML = list
+        .map((item) => {
+          const selected = state.target_role === item.role;
+          const skills = (item.required_skills || [])
+            .map((sk) => `<span class="pill pill-blue">${sk}</span>`)
+            .join("");
+
+          return `
+            <article class="card ${selected ? "active-role-card" : ""}" style="display: flex; flex-direction: column; justify-content: space-between;">
+              <div>
+                <div style="display: flex; justify-content: space-between; gap: 8px; margin-bottom: 10px;">
+                  <span class="pill pill-green">${item.match_score ?? ""}% Fit</span>
+                  ${selected ? `<span class="pill pill-gold">Selected Role</span>` : ""}
+                </div>
+                <h2 style="font-size: 1.15rem; margin-bottom: 8px;">${item.role}</h2>
+                <p style="font-size: 0.92rem; color: #cbd5e1; margin-bottom: 10px;">${item.overview}</p>
+                <p style="font-size: 0.86rem; color: var(--text-muted); margin-bottom: 14px;">
+                  <strong>Alignment:</strong> ${item.why_fit}
+                </p>
+                <div style="margin-bottom: 16px;">${skills}</div>
+              </div>
+              <button
+                type="button"
+                class="btn ${selected ? "btn-gold" : "btn-primary"}"
+                onclick="chooseRole('${encodeURIComponent(item.role)}')"
+              >
+                ${selected ? "Selected — Continue to Assessment →" : "Choose Career Path →"}
+              </button>
+            </article>
+          `;
+        })
+        .join("");
+    }
+
+    async function fetchCareerMatches(force = false) {
+      if (!force && Array.isArray(state.career_matches) && state.career_matches.length > 0) {
+        renderMatches(state.career_matches);
+        return;
+      }
+
+      grid.innerHTML = `<div class="card"><p class="card-subtitle">Requesting personalized career recommendations from Gemini AI...</p></div>`;
+
+      const prompt = `
+        Suggest 3 technology career paths tailored strictly to this student:
+        - Name: ${state.student_name}
+        - Education: ${state.education}
+        - Current Skills: ${state.current_skills}
+        - Interests: ${state.interests}
+        - Target Role Input: ${state.target_role}
+
+        Return strictly a JSON array of 3 objects:
+        [
+          {
+            "role": "Career Role Title",
+            "match_score": 92,
+            "overview": "Concise description of responsibilities.",
+            "why_fit": "Specific reason referencing the student's background, skills, and interests.",
+            "required_skills": ["Skill A", "Skill B", "Skill C", "Skill D"]
+          }
+        ]
+      `;
+
+      const ai = await generateWithGemini(prompt);
+      if (!ai.ok) {
+        grid.innerHTML = "";
+        showBanner(ai.error, "error");
+        return;
+      }
+
+      state.career_matches = Array.isArray(ai.data) ? ai.data : [];
+      await saveState(state);
+      renderMatches(state.career_matches);
+      showBanner("Career recommendations updated via Gemini AI.", "success");
+    }
+
+    window.chooseRole = async function (encodedRole) {
+      const role = decodeURIComponent(encodedRole);
+      state.target_role = role;
+      state.quiz_questions = [];
+      state.quiz_score = null;
+      state.skill_level = "Unassessed";
+      state.skill_gaps = { strong_skills: [], weak_skills: [], missing_skills: [], summary: "" };
+      state.roadmap_phases = [];
+      state.completed_tasks = [];
+
+      await saveState(state);
+      window.location.href = "assessment.html";
+    };
+
+    document.getElementById("refreshBtn").addEventListener("click", () => fetchCareerMatches(true));
+
+    (async function init() {
+      state = await loadState();
+      if (!state || !state.student_name) {
+        window.location.href = "index.html";
+        return;
+      }
+
+      document.getElementById("studentHeader").textContent =
+        `${state.student_name} | ${state.education} | Skills: ${state.current_skills} | Interests: ${state.interests}`;
+
+      await fetchCareerMatches(false);
+    })();
+  </script>
+</body>
+</html>

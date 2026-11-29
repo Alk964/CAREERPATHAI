@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UnsaidTalks — Skill Assessment &amp; Gap Analysis</title>
+  <link rel="stylesheet" href="assets/css/style.css" />
+</head>
+<body>
+  <div id="navbarMount"></div>
+
+  <main class="container">
+    <section class="hero">
+      <span class="pill">Step 3 • Skill Check &amp; Gap Analysis</span>
+      <h1 id="assessmentTitle">Skill Assessment &amp; Gap Analysis</h1>
+      <p id="assessmentSubtitle" class="subtitle">
+        Complete the diagnostic quiz for your selected role to evaluate your skill level and identify gaps.
+      </p>
+    </section>
+
+    <div id="statusBanner" class="banner" style="display: none;"></div>
+
+    <section class="card">
+      <div class="section-header">
+        <div>
+          <h2>Diagnostic Skill Quiz</h2>
+          <p class="muted">Answer all questions and submit to calculate your score and skill level.</p>
+        </div>
+        <button type="button" id="regenerateQuizBtn" class="btn btn-secondary">
+          Regenerate Quiz
+        </button>
+      </div>
+
+      <div id="quizContainer" class="quiz-list"></div>
+
+      <div class="actions">
+        <button type="button" id="submitQuizBtn" class="btn btn-primary">
+          Submit Quiz &amp; Analyze Gaps
+        </button>
+        <a href="discover.html" class="btn btn-secondary">Back to Discovery</a>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-header">
+        <div>
+          <h2>Skill Gap Analysis</h2>
+          <p id="scoreSummaryBadge" class="muted">Submit the quiz above to view your score and skill breakdown.</p>
+        </div>
+        <a href="roadmap.html" id="toRoadmapBtn" class="btn btn-primary">
+          Generate &amp; View Roadmap
+        </a>
+      </div>
+
+      <div id="gapContainer" class="gap-grid">
+        <div class="gap-box">
+          <h3>Strong Skills</h3>
+          <p class="muted">Complete the quiz to populate strong skills.</p>
+        </div>
+        <div class="gap-box">
+          <h3>Weak Skills</h3>
+          <p class="muted">Complete the quiz to populate weak skills.</p>
+        </div>
+        <div class="gap-box">
+          <h3>Missing Skills</h3>
+          <p class="muted">Complete the quiz to populate missing skills.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="assets/js/config.js"></script>
+  <script>
+    (async function initAssessment() {
+      const navMount = document.getElementById("navbarMount");
+      if (navMount && typeof renderNavbar === "function") {
+        navMount.innerHTML = renderNavbar("assessment");
+      }
+
+      const banner = document.getElementById("statusBanner");
+      const quizContainer = document.getElementById("quizContainer");
+      const gapContainer = document.getElementById("gapContainer");
+      const submitQuizBtn = document.getElementById("submitQuizBtn");
+      const regenerateQuizBtn = document.getElementById("regenerateQuizBtn");
+      const scoreSummaryBadge = document.getElementById("scoreSummaryBadge");
+      const titleEl = document.getElementById("assessmentTitle");
+      const subtitleEl = document.getElementById("assessmentSubtitle");
+
+      const selectedAnswers = {};
+
+      function showBanner(type, message) {
+        if (!banner) return;
+        banner.className = `banner banner-${type}`;
+        banner.textContent = message;
+        banner.style.display = "block";
+      }
+
+      function escapeHtml(str) {
+        return String(str || "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      let state = await loadState();
+
+      if (!state.student_name && !state.current_skills) {
+        showBanner("error", "No student profile found. Please complete Onboarding first.");
+      }
+
+      const activeRole =
+        state.target_role && state.target_role !== "Not sure"
+          ? state.target_role
+          : (state.career_matches && state.career_matches[0] && state.career_matches[0].role) ||
+            "Full-Stack Software Developer";
+
+      state.target_role = activeRole;
+      await saveState(state);
+
+      titleEl.textContent = `Skill Assessment: ${activeRole}`;
+      subtitleEl.textContent = `Student: ${state.student_name || "Learner"} • Current Skills: ${state.current_skills || "Not specified"}`;
+
+      function renderQuiz(questions) {
+        if (!Array.isArray(questions) || questions.length === 0) {
+          quizContainer.innerHTML = `<p class="muted">No quiz questions available yet. Click "Regenerate Quiz".</p>`;
+          return;
+        }
+
+        quizContainer.innerHTML = questions
+          .map((q, qIdx) => {
+            const qId = q.id || `q_${qIdx + 1}`;
+            const options = Array.isArray(q.options) ? q.options : [];
+            const optionsHtml = options
+              .map((opt, oIdx) => {
+                const checked = selectedAnswers[qId] === oIdx ? "checked" : "";
+                return `
+                  <label class="option-item">
+                    <input
+                      type="radio"
+                      name="question_${qIdx}"
+                      value="${oIdx}"
+                      ${checked}
+                      onchange="window.__selectQuizAnswer('${escapeHtml(qId)}', ${oIdx})"
+                    />
+                    <span>${escapeHtml(opt)}</span>
+                  </label>
+                `;
+              })
+              .join("");
+
+            return `
+              <article class="quiz-card">
+                <div class="quiz-meta">
+                  <span class="badge">Q${qIdx + 1}</span>
+                  <span class="muted">${escapeHtml(q.topic || "Core Concept")}</span>
+                </div>
+                <h3>${escapeHtml(q.question || "Question")}</h3>
+                <div class="options-list">${optionsHtml}</div>
+              </article>
+            `;
+          })
+          .join("");
+      }
+
+      window.__selectQuizAnswer = function (qId, optionIndex) {
+        selectedAnswers[qId] = Number(optionIndex);
+      };
+
+      function renderGaps(stateObj) {
+        const gaps = stateObj.skill_gaps || {};
+        const strong = Array.isArray(gaps.strong_skills) ? gaps.strong_skills : [];
+        const weak = Array.isArray(gaps.weak_skills) ? gaps.weak_skills : [];
+        const missing = Array.isArray(gaps.missing_skills) ? gaps.missing_skills : [];
+
+        if (stateObj.quiz_score !== null && stateObj.quiz_score !== undefined) {
+          scoreSummaryBadge.textContent = `Score: ${stateObj.quiz_score}% • Level: ${stateObj.skill_level || "Beginner"} • ${gaps.summary || ""}`;
+        }
+
+        const renderList = (items, emptyText) =>
+          items.length
+            ? `<ul class="bullet-list">${items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>`
+            : `<p class="muted">${escapeHtml(emptyText)}</p>`;
+
+        gapContainer.innerHTML = `
+          <div class="gap-box">
+            <h3>Strong Skills</h3>
+            ${renderList(strong, "No strong skills listed yet.")}
+          </div>
+          <div class="gap-box">
+            <h3>Weak Skills</h3>
+            ${renderList(weak, "No weak skills listed yet.")}
+          </div>
+          <div class="gap-box">
+            <h3>Missing Skills</h3>
+            ${renderList(missing, "No missing skills listed yet.")}
+          </div>
+        `;
+      }
+
+      async function loadOrGenerateQuiz(forceRegenerate = false) {
+        if (!forceRegenerate && Array.isArray(state.quiz_questions) && state.quiz_questions.length > 0) {
+          renderQuiz(state.quiz_questions);
+          return;
+        }
+
+        quizContainer.innerHTML = `<p class="muted">Generating multiple-choice technical assessment questions for ${escapeHtml(activeRole)}...</p>`;
+        const prompt = `Create 5 multiple-choice technical assessment questions for a student pursuing "${activeRole}".
+Student education: "${state.education || "Student"}".
+Current skills: "${state.current_skills || "Basics"}".
+Return a JSON array of 5 objects with keys: id, topic, question, options (array of 4 strings), correct_index (0 to 3).`;
+
+        const res = await generateWithGemini(prompt);
+        if (!res.ok || !Array.isArray(res.data) || res.data.length === 0) {
+          showBanner("error", res.error || "Could not load quiz questions.");
+          quizContainer.innerHTML = `<p class="muted">Unable to load quiz questions. Try clicking Regenerate Quiz.</p>`;
+          return;
+        }
+
+        state.quiz_questions = res.data;
+        await saveState(state);
+        renderQuiz(state.quiz_questions);
+      }
+
+      submitQuizBtn.addEventListener("click", async () => {
+        const questions = Array.isArray(state.quiz_questions) ? state.quiz_questions : [];
+        if (questions.length === 0) {
+          showBanner("error", "No quiz questions available to submit.");
+          return;
+        }
+
+        let correctCount = 0;
+        const missedTopics = [];
+
+        questions.forEach((q, idx) => {
+          const qId = q.id || `q_${idx + 1}`;
+          const chosen = selectedAnswers[qId];
+          if (Number(chosen) === Number(q.correct_index)) {
+            correctCount += 1;
+          } else {
+            missedTopics.push(q.topic || `Topic ${idx + 1}`);
+          }
+        });
+
+        const scorePct = Math.round((correctCount / questions.length) * 100);
+        const skillLevel =
+          scorePct >= 80 ? "Intermediate / Strong" : scorePct >= 50 ? "Foundational / Developing" : "Beginner";
+
+        state.quiz_score = scorePct;
+        state.skill_level = skillLevel;
+
+        submitQuizBtn.disabled = true;
+        submitQuizBtn.textContent = "Analyzing Skill Gaps...";
+
+        try {
+          const prompt = `Provide a detailed skill gap analysis in JSON for student "${state.student_name || "Student"}" targeting "${activeRole}".
+Current skills: "${state.current_skills || ""}".
+Quiz score: ${scorePct}% (${correctCount}/${questions.length}), level: "${skillLevel}".
+Topics missed or needing work: ${missedTopics.join(", ") || "None"}.
+Return JSON object with keys: strong_skills (array of strings), weak_skills (array of strings), missing_skills (array of strings), summary (string).`;
+
+          const gapRes = await generateWithGemini(prompt);
+          if (gapRes.ok && gapRes.data && typeof gapRes.data === "object") {
+            state.skill_gaps = {
+              strong_skills: Array.isArray(gapRes.data.strong_skills) ? gapRes.data.strong_skills : [],
+              weak_skills: Array.isArray(gapRes.data.weak_skills) ? gapRes.data.weak_skills : [],
+              missing_skills: Array.isArray(gapRes.data.missing_skills) ? gapRes.data.missing_skills : [],
+              summary: gapRes.data.summary || ""
+            };
+          }
+
+          await saveState(state);
+          renderGaps(state);
+          showBanner("success", `Quiz submitted! Score: ${scorePct}% (${skillLevel}). Skill gap analysis updated.`);
+        } catch (err) {
+          showBanner("error", `Error during skill gap analysis: ${err.message}`);
+        } finally {
+          submitQuizBtn.disabled = false;
+          submitQuizBtn.textContent = "Submit Quiz & Analyze Gaps";
+        }
+      });
+
+      regenerateQuizBtn.addEventListener("click", async () => {
+        Object.keys(selectedAnswers).forEach((k) => delete selectedAnswers[k]);
+        await loadOrGenerateQuiz(true);
+      });
+
+      renderGaps(state);
+      await loadOrGenerateQuiz(false);
+    })();
+  </script>
+</body>
+</html>
